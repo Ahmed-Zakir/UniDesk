@@ -9,6 +9,9 @@ UniDesk helps students find books through Open Library, save resources as enroll
 
 ## Main features
 
+- **Search the portal** with Ctrl+K or ⌘K. Use the arrow keys and Enter to open a resource, jump to a note, or run an action. Escape closes search.
+- **Customize your workspace** with a collapsible sidebar and a light or dark theme saved in your browser.
+
 - **Explore** up to 24 resources per subject across computer science, mathematics, physics, biology, history, and literature. Search the loaded results by title or author.
 - **View course details** including the cover, author, publication year, description, and topics when available.
 - **Manage enrollment** from a resource card, the details page, or the dashboard.
@@ -16,6 +19,16 @@ UniDesk helps students find books through Open Library, save resources as enroll
 - **Organize study notes** with a title, date, and course tag. Use General for notes that span multiple courses.
 
 Your profile, enrollments, and notes are saved in the current browser’s local storage. They persist across refreshes but do not sync between devices. Clearing site data removes them.
+
+## UI/UX Architecture
+
+- **Design tokens.** Bootstrap 5 and `src/index.css` share color, spacing, typography, border, and focus styles. The theme toggle saves the light or dark preference in browser storage.
+- **App Shell.** A persistent header and collapsible sidebar frame each route. Below 992px the menu opens in a drawer. Role-based access control (RBAC) is scoped to displaying navigation for the Student view. Authorization would require server-side enforcement.
+- **Command Palette.** Press Ctrl+K or ⌘K to search courses and notes or run quick actions. Use the arrow keys and Enter to select a result. Escape closes the dialog and returns focus to the opener.
+- **Bento Dashboard.** Independent panels show progress, reminders, profile details, enrollments, and notes. Small enrollment lists use eight-row pagination instead of virtualization to keep native table navigation accessible. Wide tables scroll inside their panel.
+- **Responsive accessibility.** Cards reflow across screen sizes. Explicit labels, visible focus rings, inline validation, keyboard-operated tabs, and reduced-motion styles support different input and motion preferences.
+
+See the [UI audit and state matrix](UI-AUDIT.md) for browser checks and test limitations.
 
 ## Tech stack
 
@@ -73,16 +86,25 @@ unidesk/
 │   ├── components/
 │   │   ├── CourseCard.jsx
 │   │   ├── Footer.jsx
-│   │   └── Navbar.jsx
+│   │   ├── AppShell.jsx
+│   │   ├── Sidebar.jsx
+│   │   ├── TopBar.jsx
+│   │   ├── Icon.jsx
+│   │   ├── Modal.jsx
+│   │   ├── CommandPalette.jsx
+│   │   ├── ErrorBoundary.jsx
+│   │   └── ToastContainer.jsx
 │   ├── context/
-│   │   └── StudentContext.jsx
+│   │   ├── StudentContext.jsx
+│   │   ├── useStudent.js
+│   │   ├── UIContext.jsx
+│   │   └── useUI.js
 │   ├── pages/
 │   │   ├── Home.jsx
 │   │   ├── CourseDetails.jsx
 │   │   └── Dashboard.jsx
 │   ├── App.jsx              Shared layout and routes
 │   ├── main.jsx             Application entry point
-│   ├── App.css
 │   └── index.css
 ├── index.html
 ├── package.json

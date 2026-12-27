@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect, useState } from 'react'
-
-const StudentContext = createContext(null)
+import { useEffect, useState } from 'react'
+import { emptyDraft } from '../learning'
+import { StudentContext } from './useStudent'
 
 const defaultProfile = {
   name: 'Student User',
@@ -8,23 +8,25 @@ const defaultProfile = {
   semester: '1st Semester',
 }
 
-function useStoredState(key, fallback) {
-  const [value, setValue] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(key))
-      if (Array.isArray(fallback)) {
-        return Array.isArray(saved) && saved.every(item => item?.id != null)
-          ? saved
-          : fallback
-      }
-      if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
-        return { ...fallback, ...saved }
-      }
-    } catch {
-      // Invalid JSON or unavailable storage. Start with the defaults.
+function readStored(key, fallback) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key))
+    if (Array.isArray(fallback)) {
+      return Array.isArray(saved) && saved.every(item => item?.id != null)
+        ? saved
+        : fallback
     }
-    return fallback
-  })
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+      return { ...fallback, ...saved }
+    }
+  } catch {
+    // Invalid JSON or unavailable storage. Start with the defaults.
+  }
+  return fallback
+}
+
+function useStoredState(key, fallback) {
+  const [value, setValue] = useState(() => readStored(key, fallback))
 
   useEffect(() => {
     try {
@@ -40,6 +42,35 @@ function useStoredState(key, fallback) {
 export function StudentProvider({ children }) {
   const [enrolledCourses, setEnrolledCourses] = useStoredState('enrolledCourses', [])
   const [studentNotes, setStudentNotes] = useStoredState('studentNotes', [])
+  const [courseProgress, setCourseProgress] = useStoredState('courseProgress', {})
+  const [noteDraft, updateDraft] = useState(() => readStored('noteDraft', emptyDraft))
+  const [draftSaved, setDraftSaved] = useState(true)
+
+  function setNoteDraft(draft) {
+    updateDraft(draft)
+    try {
+      localStorage.setItem('noteDraft', JSON.stringify(draft))
+      setDraftSaved(true)
+    } catch {
+      setDraftSaved(false)
+    }
+  }
+
+  function toggleModuleComplete(courseId, moduleId) {
+    setCourseProgress(prev => {
+      const modules = prev[courseId] || {}
+      return { ...prev, [courseId]: { ...modules, [moduleId]: !modules[moduleId] } }
+    })
+  }
+
+  const [completedItems, setCompletedItems] = useStoredState('unidesk.completedItems', [])
+
+  function setRead(id, checked) {
+    setCompletedItems(prev => {
+      if (!checked) return prev.filter(item => item.id !== id)
+      return prev.some(item => item.id === id) ? prev : [...prev, { id }]
+    })
+  }
   const [studentProfile, setStudentProfile] = useStoredState('studentProfile', defaultProfile)
   const [courses, setCourses] = useState([])
   const [loading, setLoading] = useState(true)
@@ -68,6 +99,7 @@ export function StudentProvider({ children }) {
 
         setCourses(data.works.map(work => ({
           id: work.key.split('/').pop(),
+          subject,
           title: work.title || 'Untitled Resource',
           author: work.authors?.[0]?.name || 'Unknown Author',
           year: work.first_publish_year || 'N/A',
@@ -103,9 +135,21 @@ export function StudentProvider({ children }) {
     setEnrolledCourses(prev => prev.filter(course => course.id !== courseId))
   }
 
-  function addNote({ id = crypto.randomUUID(), title, courseTag = '', content, date = new Date().toISOString() }) {
-    const note = { id, title, courseTag, content, date }
+  function addNote({ id = crypto.randomUUID(), title, courseTag = 'General', courseId = '', content,
+    date = new Date().toLocaleDateString(), dueDate = '' }) {
+    const note = { id, title, courseTag, courseId, content, date, dueDate }
+    // Confirm persistence before allowing the editor to discard its draft.
+    try {
+      localStorage.setItem('studentNotes', JSON.stringify([note, ...studentNotes]))
+    } catch {
+      return false
+    }
     setStudentNotes(prev => [note, ...prev])
+    return true
+  }
+
+  function dismissReminder(id) {
+    setStudentNotes(prev => prev.map(note => note.id === id ? { ...note, dueDate: '' } : note))
   }
 
   function deleteNote(noteId) {
@@ -120,6 +164,8 @@ export function StudentProvider({ children }) {
     <StudentContext.Provider value={{
       courses, loading, error, subject, setSubject, refetchCourses,
       studentProfile, updateProfile,
+      completedItems, setRead, courseProgress, toggleModuleComplete,
+      noteDraft, setNoteDraft, draftSaved, dismissReminder,
       enrolledCourses, studentNotes, enrollCourse, dropCourse, addNote, deleteNote,
     }}>
       {children}
@@ -127,8 +173,3 @@ export function StudentProvider({ children }) {
   )
 }
 
-export function useStudent() {
-  const student = useContext(StudentContext)
-  if (!student) throw new Error('useStudent must be used within StudentProvider')
-  return student
-}

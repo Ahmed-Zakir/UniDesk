@@ -1,204 +1,153 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useStudent } from '../context/StudentContext'
+import { useStudent } from '../context/useStudent'
+import { useUI } from '../context/useUI'
+import ErrorBoundary from '../components/ErrorBoundary'
+import Enrollments from '../components/Enrollments'
+import StudyNotes from '../components/StudyNotes'
+import { Status } from '../components/Learning'
+import { dateKey, progressFor, reminderStatus } from '../learning'
 
-const profileFields = [
-  { name: 'name', label: 'Name' },
-  { name: 'program', label: 'Program' },
-  { name: 'semester', label: 'Semester' },
-]
-
-function ProfileCard() {
-  const { studentProfile, updateProfile } = useStudent()
-  const [draft, setDraft] = useState(null)
-  const [error, setError] = useState('')
-
-  function handleProfileChange(event) {
-    const { name, value } = event.target
-    setDraft(prev => ({ ...prev, [name]: value }))
-    setError('')
+function Metrics() {
+  const { enrolledCourses, courseProgress, studentNotes } = useStudent()
+  let total = 0
+  let done = 0
+  for (const course of enrolledCourses) {
+    const progress = progressFor(course, courseProgress)
+    total += progress.total
+    done += progress.done
   }
+  const stats = [
+    ['Enrolled Courses', enrolledCourses.length],
+    ['Overall Progress', (total ? Math.round(done * 100 / total) : 0) + '%'],
+    ['Active Study Notes', studentNotes.length],
+    ['Pending Reminders', studentNotes.filter(note => note.dueDate).length],
+  ]
+  return (
+    <dl className="study-metrics">
+      {stats.map(([label, value]) => (
+        <div key={label} className="card">
+          <dt className="micro">{label}</dt>
+          <dd className="tabular-nums">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
 
-  function saveProfile(event) {
+const fields = { name: 'Name', program: 'Program', semester: 'Semester' }
+
+function Profile() {
+  const { studentProfile, updateProfile } = useStudent()
+  const { showToast, viewRole } = useUI()
+  const [draft, setDraft] = useState(null)
+  const [submitted, setSubmitted] = useState(false)
+  const { name, program, semester } = studentProfile
+
+  function save(event) {
     event.preventDefault()
-    const name = draft.name.trim()
-    const program = draft.program.trim()
-    const semester = draft.semester.trim()
-    if (!name || !program || !semester) {
-      setError('Enter your name, program, and semester.')
-      return
-    }
-    updateProfile({ name, program, semester })
+    setSubmitted(true)
+    const values = Object.keys(fields).map(key => [key, draft[key].trim()])
+    if (values.some(([, value]) => !value)) return
+    updateProfile(Object.fromEntries(values))
     setDraft(null)
+    showToast('Profile updated.', 'success')
   }
 
   return (
-    <section className="bg-primary-subtle rounded-4 p-3 p-md-4">
-      <div className="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
-        <h2 className="h5 text-primary-emphasis mb-0">Student Profile</h2>
-        <button
-          type="button"
-          className="btn btn-sm btn-outline-primary"
-          onClick={() => {
-            setError('')
-            setDraft(draft ? null : studentProfile)
-          }}
-        >
-          {draft ? 'Cancel' : 'Edit Profile'}
-        </button>
+    <section className="panel study-panel">
+      <div className="study-heading mb-4">
+        <h2 className="h5 mb-0">Student Profile</h2>
+        <button className="btn btn-sm btn-outline-primary" onClick={() => {
+          setSubmitted(false)
+          setDraft(draft ? null : studentProfile)
+        }}>{draft ? 'Cancel' : 'Edit Profile'}</button>
       </div>
       {draft ? (
-        <form onSubmit={saveProfile} className="row g-3">
-          {profileFields.map(({ name, label }) => (
-            <label key={name} className="col-md-4">
-              {label}
-              <input className="form-control mt-1" name={name} value={draft[name]} onChange={handleProfileChange} />
-            </label>
-          ))}
-          {error && <div className="text-danger-emphasis" role="alert">{error}</div>}
-          <div><button className="btn btn-primary" type="submit">Save Profile</button></div>
+        <form className="study-form" onSubmit={save} noValidate>
+          {Object.entries(fields).map(([key, label]) => {
+            const invalid = submitted && !draft[key].trim()
+            return (
+              <div key={key}>
+                <label htmlFor={'profile-' + key}>{label}</label>
+                <input id={'profile-' + key} aria-describedby={invalid ? key + '-error' : undefined}
+                  className="form-control" name={key} value={draft[key]} aria-invalid={invalid}
+                  onChange={event => setDraft({ ...draft, [key]: event.target.value })} />
+                {invalid && <span id={key + '-error'} role="alert" className="text-danger">Enter your {label.toLowerCase()}.</span>}
+              </div>
+            )
+          })}
+          <button className="btn btn-primary">Save Profile</button>
         </form>
       ) : (
-        <dl className="row g-3 mb-0">
-          {profileFields.map(({ name, label }) => (
-            <div key={name} className="col-md-4">
-              <dt className="small fw-normal text-body-secondary">{label}</dt>
-              <dd className="fw-semibold mb-0 text-break">{studentProfile[name]}</dd>
-            </div>
-          ))}
-        </dl>
+        <>
+          <div className="d-flex align-items-center gap-3 mb-3">
+            <span className="avatar">{name.split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()}</span>
+            <div><h3 className="h5 mb-1">{name}</h3><div className="text-body-secondary">{program}</div></div>
+          </div>
+          <div className="d-flex flex-wrap gap-2">
+            <span className="badge text-wrap">{semester}</span><span className="role-label rounded-pill">{viewRole}</span>
+          </div>
+        </>
       )}
     </section>
   )
 }
 
-function EnrolledCourse({ course, onDrop }) {
-  const [coverFailed, setCoverFailed] = useState(false)
+function Feed({ today }) {
+  const { enrolledCourses, courseProgress, studentNotes, noteDraft } = useStudent()
+  const entries = studentNotes.filter(note => note.dueDate).map(note => ({
+    title: note.title, date: note.dueDate, status: reminderStatus(note.dueDate, today),
+    to: '/dashboard#note-' + note.id, priority: 0,
+  }))
+  if (noteDraft.title || noteDraft.content || noteDraft.dueDate) {
+    entries.push({ title: noteDraft.title || 'Continue writing', status: 'Draft', to: '/dashboard#note-editor', priority: 1 })
+  }
+  for (const course of enrolledCourses) {
+    const { percent } = progressFor(course, courseProgress)
+    const complete = percent === 100
+    entries.push({
+      title: course.title, date: complete ? 'Ready for review' : percent + '% complete',
+      status: complete ? 'Completed' : percent ? 'In Progress' : 'Enrolled',
+      to: '/course/' + course.id + '?tab=syllabus', priority: complete ? 3 : 2,
+    })
+  }
+  entries.sort((a, b) => a.priority - b.priority || (a.priority === 0 ? a.date.localeCompare(b.date) : 0))
   return (
-    <article className="list-group-item d-flex flex-wrap align-items-center gap-3 py-3">
-      <div className="bg-primary-subtle rounded d-flex align-items-center justify-content-center"
-        style={{ width: '3.5rem', height: '5rem' }}>
-        {course.coverUrl && !coverFailed ? (
-          <img className="w-100 h-100 object-fit-contain" src={course.coverUrl} alt=""
-            loading="lazy" onError={() => setCoverFailed(true)} />
-        ) : (
-          <span className="fs-4 text-primary-emphasis" aria-hidden="true">{course.title.charAt(0)}</span>
-        )}
+    <section className="panel study-panel">
+      <h2 className="h5 mb-3">Up next</h2>
+      {!entries.length && <p className="study-empty">You’re all caught up. <Link to="/">Find your next course</Link></p>}
+      <div className="study-feed">
+        {entries.map(item => (
+          <Link key={item.to} to={item.to}>
+            <div>{item.title}<small className="d-block text-body-secondary tabular-nums">{item.date}</small></div>
+            <Status>{item.status}</Status>
+          </Link>
+        ))}
       </div>
-      <div className="col text-break">
-        <h3 className="h6 mb-1">{course.title}</h3>
-        <p className="text-body-secondary small mb-0">{course.author} · {course.year}</p>
-      </div>
-      <div className="d-flex gap-2 flex-wrap">
-        <Link className="btn btn-sm btn-outline-primary" to={`/course/${course.id}`}>View Details</Link>
-        <button type="button" className="btn btn-sm btn-outline-danger" onClick={onDrop}>Drop</button>
-      </div>
-    </article>
+    </section>
   )
 }
 
 export default function Dashboard() {
-  const { enrolledCourses, dropCourse, studentNotes, addNote, deleteNote } = useStudent()
-  const [title, setTitle] = useState('')
-  const [courseTag, setCourseTag] = useState('General')
-  const [content, setContent] = useState('')
-  const [noteError, setNoteError] = useState('')
-
-  function handleDrop(course) {
-    dropCourse(course.id)
-    if (courseTag === course.title) setCourseTag('General')
-  }
-
-  function saveNote(event) {
-    event.preventDefault()
-    if (!title.trim() || !content.trim()) {
-      setNoteError('Enter a title and note content before saving.')
-      return
-    }
-    addNote({
-      id: Date.now(),
-      title: title.trim(),
-      courseTag,
-      content: content.trim(),
-      date: new Date().toLocaleDateString(),
-    })
-    setTitle('')
-    setCourseTag('General')
-    setContent('')
-    setNoteError('')
-  }
+  const [today, setToday] = useState(() => dateKey(new Date()))
+  useEffect(() => {
+    const timer = setInterval(() => setToday(dateKey(new Date())), 60000)
+    return () => clearInterval(timer)
+  }, [])
 
   return (
-    <main className="container py-4 py-lg-5">
-      <h1 className="h3 fw-bold mb-4">My Dashboard</h1>
-      <ProfileCard />
-
-      <section className="my-5">
-        <h2 className="h4 mb-3">
-          My Enrolled Courses <span className="badge text-bg-primary rounded-pill">{enrolledCourses.length}</span>
-        </h2>
-        {enrolledCourses.length === 0 ? (
-          <div className="border rounded-3 p-4 text-center">
-            <p>You haven’t enrolled in any courses yet.</p>
-            <Link className="btn btn-outline-primary" to="/">Browse Resources</Link>
-          </div>
-        ) : (
-          <div className="list-group">
-            {enrolledCourses.map(course => (
-              <EnrolledCourse key={course.id} course={course} onDrop={() => handleDrop(course)} />
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section>
-        <h2 className="h4 mb-3">My Study Notes</h2>
-        <div className="row g-4">
-          <div className="col-lg-5">
-            <form className="card card-body gap-3 bg-body-tertiary" onSubmit={saveNote}>
-              <label>Title
-                <input type="text" className="form-control mt-1" value={title}
-                  onChange={event => setTitle(event.target.value)} />
-              </label>
-              <label>Course
-                <select className="form-select mt-1" value={courseTag}
-                  onChange={event => setCourseTag(event.target.value)}>
-                  <option value="General">General</option>
-                  {enrolledCourses.map(course => (
-                    <option key={course.id} value={course.title}>{course.title}</option>
-                  ))}
-                </select>
-              </label>
-              <label>Content
-                <textarea className="form-control mt-1" rows={5} value={content}
-                  onChange={event => setContent(event.target.value)} />
-              </label>
-              {noteError && <div className="text-danger small" role="alert">{noteError}</div>}
-              <button className="btn btn-primary align-self-start" type="submit">Add Note</button>
-            </form>
-          </div>
-          <div className="col-lg-7">
-            {studentNotes.length === 0 ? (
-              <p className="text-body-secondary text-center border rounded-3 p-4">
-                No notes yet. Add your first study note to see it here.
-              </p>
-            ) : studentNotes.map(note => (
-              <article key={note.id} className="card card-body mb-3 text-break">
-                <div className="d-flex align-items-start justify-content-between gap-2">
-                  <h3 className="h5">{note.title}</h3>
-                  <button type="button" className="btn btn-sm btn-outline-danger"
-                    onClick={() => deleteNote(note.id)}>Delete</button>
-                </div>
-                <div className="d-flex flex-wrap align-items-center gap-2">
-                  <span className="badge text-bg-primary text-wrap">{note.courseTag || 'General'}</span>
-                  <small className="text-body-secondary">{note.date}</small>
-                </div>
-                <p className="mt-3 mb-0" style={{ whiteSpace: 'pre-wrap' }}>{note.content}</p>
-              </article>
-            ))}
-          </div>
+    <main className="container">
+      <h1 className="mb-4">My Dashboard</h1>
+      <div className="study-grid">
+        <ErrorBoundary><Metrics /></ErrorBoundary>
+        <div className="study-pair">
+          <ErrorBoundary><Profile /></ErrorBoundary>
+          <ErrorBoundary><Feed today={today} /></ErrorBoundary>
         </div>
-      </section>
+        <ErrorBoundary><Enrollments /></ErrorBoundary>
+        <ErrorBoundary><StudyNotes today={today} /></ErrorBoundary>
+      </div>
     </main>
   )
 }

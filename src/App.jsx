@@ -1,22 +1,35 @@
-import { Route, Routes } from 'react-router-dom'
-import Navbar from './components/Navbar'
-import Footer from './components/Footer'
+import { Link, Route, Routes } from 'react-router-dom'
+import { UIProvider } from './context/UIContext'
+import AppShell from './components/AppShell'
+import ErrorBoundary from './components/ErrorBoundary'
+import ToastContainer from './components/ToastContainer'
 import Home from './pages/Home'
 import CourseDetails from './pages/CourseDetails'
 import Dashboard from './pages/Dashboard'
 
+function NotFound() {
+  return (
+    <main className="container py-5 text-center">
+      <h1>Page not found</h1>
+      <Link to="/">Back to Explore</Link>
+    </main>
+  )
+}
+
 export default function App() {
   return (
-    <div className="min-vh-100 d-flex flex-column">
-      <Navbar />
-      <div className="flex-grow-1">
+    <ErrorBoundary>
+      <UIProvider>
         <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/course/:id" element={<CourseDetails />} />
-          <Route path="/dashboard" element={<Dashboard />} />
+          <Route element={<AppShell />}>
+            <Route index element={<Home />} />
+            <Route path="course/:id" element={<CourseDetails />} />
+            <Route path="dashboard" element={<Dashboard />} />
+            <Route path="*" element={<NotFound />} />
+          </Route>
         </Routes>
-      </div>
-      <Footer />
-    </div>
+        <ErrorBoundary><ToastContainer /></ErrorBoundary>
+      </UIProvider>
+    </ErrorBoundary>
   )
 }
