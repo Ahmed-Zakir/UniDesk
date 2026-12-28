@@ -5,7 +5,7 @@ UniDesk helps students find books through Open Library, save resources as enroll
 | Project link | Placeholder |
 | --- | --- |
 | Live demo | `https://unidesk-pi.vercel.app` |
-| GitHub repository | `<GITHUB_URL>` |
+| GitHub repository | `https://github.com/Ahmed-Zakir/UniDesk` |
 
 ## Main features
 
